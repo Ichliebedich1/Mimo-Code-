@@ -11,7 +11,7 @@ DB_PATH = r"D:\MiMoCode\home\.local\share\mimocode\mimocode.db"
 MEMORY_BASE = r"D:\MiMoCode\home\.local\share\mimocode\memory\sessions"
 STORAGE_DIFF_BASE = r"D:\MiMoCode\home\.local\share\mimocode\storage\session_diff"
 BACKUP_DIR = r"C:\Users\Administrator\Desktop\MiMo Code Project\会话记录管理\backups"
-MIMO_CMD = r"D:\MiMoCode\mimo.cmd"
+MIMO_CMD = r"D:\MiMoCode\bin\mimo.cmd"
 
 
 def ts_to_str(ts):
@@ -145,6 +145,14 @@ def rebuild_fts():
     cursor.execute("INSERT INTO history_fts(history_fts) VALUES('rebuild')")
     conn.commit()
     conn.close()
+
+
+def launch_mimo_session(session_id, directory):
+    return subprocess.Popen(
+        [MIMO_CMD, "-s", session_id],
+        cwd=directory or None,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+    )
 
 
 class SessionManagerApp:
@@ -378,20 +386,7 @@ class SessionManagerApp:
             return
 
         try:
-            # 创建临时批处理文件，使用 GBK 编码避免中文路径问题
-            bat_path = os.path.join(BACKUP_DIR, "_open_session.bat")
-            os.makedirs(BACKUP_DIR, exist_ok=True)
-            with open(bat_path, "w", encoding="gbk") as f:
-                f.write(f'@echo off\n')
-                f.write(f'cd /d "{directory}"\n')
-                f.write(f'"{MIMO_CMD}" -s {sid}\n')
-                f.write(f'pause\n')
-
-            # 用 CREATE_NEW_CONSOLE 在新窗口中运行
-            subprocess.Popen(
-                ["cmd", "/c", bat_path],
-                creationflags=subprocess.CREATE_NEW_CONSOLE
-            )
+            launch_mimo_session(sid, directory)
             self.status_var.set(f"已打开会话: {sid}")
         except Exception as e:
             messagebox.showerror("错误", f"打开失败: {e}")

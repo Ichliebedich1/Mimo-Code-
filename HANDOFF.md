@@ -73,24 +73,15 @@ MiMo Code 有两种会话：
 7. **显示/隐藏子会话** — 复选框切换
 8. **重建搜索索引** — 修复 FTS 索引
 9. **备份数据库** — 手动备份到 backups/ 目录
-10. **打开会话** — 跳转到 MiMo Code（⚠️ 有问题）
+10. **打开会话** — 在新控制台中恢复指定的 MiMo Code 会话
 
 ## 已知问题
 
-### ❌ "打开会话"功能不工作
-- 目标：用 `mimo -s <session_id>` 恢复指定会话
-- 已尝试：
-  - `subprocess.Popen` + `start cmd /k` — 引号嵌套问题，黑屏
-  - 临时 .bat 文件 + `os.startfile` — 无反应
-  - 临时 .bat 文件 + `CREATE_NEW_CONSOLE` — 窗口弹出但无内容
-- bat 文件内容验证正确：
-  ```bat
-  @echo off
-  cd /d "工作目录"
-  "D:\MiMoCode\mimo.cmd" -s ses_xxx
-  pause
-  ```
-- 可能原因：mimo.cmd 是 TUI 应用，需要真正的终端环境；或者 mimo.cmd 内部的 Node.js 调用在 bat 环境下有问题
+### ✅ "打开会话"功能已修复
+- 根因：工具原先调用 `D:\MiMoCode\mimo.cmd`，该底层入口不会设置便携版的 `XDG_*` 目录。
+- 结果：MiMo 错误打开 `C:\Users\Administrator\.local\share\mimocode\mimocode.db`，因此日志报 `Session not found`，窗口看起来像卡住。
+- 修复：改用便携版入口 `D:\MiMoCode\bin\mimo.cmd`，由它设置 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME` 和 `XDG_STATE_HOME`。
+- 启动方式：直接用 `subprocess.Popen` 在会话工作目录启动，不再生成临时 `.bat` 文件。
 
 ### 其他小问题
 - 中文路径在 PowerShell 中显示乱码（控制台编码问题，不影响功能）
@@ -117,12 +108,11 @@ v2.2-open-session-experimental -> 8b75c23 (tag)
 
 ## 待优化
 
-1. **修复"打开会话"功能** — 可能需要研究 mimo.cmd 的正确调用方式
-2. **UI 美化** — 当前界面比较朴素，可以加颜色、图标、更好的布局
-3. **右键菜单** — 添加上下文菜单
-4. **批量操作** — 支持多选删除
-5. **会话导出** — 导出为 JSON/文本
-6. **实时状态检测** — 检测 MiMo Code 是否在运行
+1. **UI 美化** — 当前界面比较朴素，可以加颜色、图标、更好的布局
+2. **右键菜单** — 添加上下文菜单
+3. **批量操作** — 支持多选删除
+4. **会话导出** — 导出为 JSON/文本
+5. **实时状态检测** — 检测 MiMo Code 是否在运行
 
 ## 启动方式
 
