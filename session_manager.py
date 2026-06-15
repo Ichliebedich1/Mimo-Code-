@@ -378,13 +378,20 @@ class SessionManagerApp:
             return
 
         try:
-            # 创建临时批处理文件来避免引号转义问题
-            bat_content = f'@echo off\ncd /d "{directory}"\n"{MIMO_CMD}" -s {sid}\npause'
+            # 创建临时批处理文件，使用 GBK 编码避免中文路径问题
             bat_path = os.path.join(BACKUP_DIR, "_open_session.bat")
             os.makedirs(BACKUP_DIR, exist_ok=True)
-            with open(bat_path, "w", encoding="utf-8") as f:
-                f.write(bat_content)
-            os.startfile(bat_path)
+            with open(bat_path, "w", encoding="gbk") as f:
+                f.write(f'@echo off\n')
+                f.write(f'cd /d "{directory}"\n')
+                f.write(f'"{MIMO_CMD}" -s {sid}\n')
+                f.write(f'pause\n')
+
+            # 用 CREATE_NEW_CONSOLE 在新窗口中运行
+            subprocess.Popen(
+                ["cmd", "/c", bat_path],
+                creationflags=subprocess.CREATE_NEW_CONSOLE
+            )
             self.status_var.set(f"已打开会话: {sid}")
         except Exception as e:
             messagebox.showerror("错误", f"打开失败: {e}")
