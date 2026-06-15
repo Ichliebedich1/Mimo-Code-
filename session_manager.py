@@ -1,6 +1,7 @@
 import sqlite3
 import os
 import shutil
+import subprocess
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime
@@ -10,6 +11,7 @@ DB_PATH = r"D:\MiMoCode\home\.local\share\mimocode\mimocode.db"
 MEMORY_BASE = r"D:\MiMoCode\home\.local\share\mimocode\memory\sessions"
 STORAGE_DIFF_BASE = r"D:\MiMoCode\home\.local\share\mimocode\storage\session_diff"
 BACKUP_DIR = r"C:\Users\Administrator\Desktop\MiMo Code Project\会话记录管理\backups"
+MIMO_CMD = r"D:\MiMoCode\mimo.cmd"
 
 
 def ts_to_str(ts):
@@ -169,6 +171,8 @@ class SessionManagerApp:
         ttk.Button(toolbar, text="重命名", command=self._rename_selected).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="删除会话", command=self._delete_selected).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="删除(含消息)", command=self._delete_with_messages).pack(side=tk.LEFT, padx=2)
+        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=5)
+        ttk.Button(toolbar, text="打开会话", command=self._open_in_mimo).pack(side=tk.LEFT, padx=2)
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=5)
         ttk.Checkbutton(toolbar, text="显示子会话", variable=self.show_all_var,
                         command=self._on_toggle_sub_sessions).pack(side=tk.LEFT, padx=2)
@@ -360,6 +364,26 @@ class SessionManagerApp:
             messagebox.showinfo("成功", "会话标题已更新")
         except Exception as e:
             messagebox.showerror("错误", f"重命名失败: {e}")
+
+    def _open_in_mimo(self):
+        if not self.selected_session:
+            messagebox.showinfo("提示", "请先选择一个会话")
+            return
+
+        sid = self.selected_session["id"]
+        directory = self.selected_session["directory"] or ""
+
+        if not os.path.exists(MIMO_CMD):
+            messagebox.showerror("错误", f"找不到 MiMo Code: {MIMO_CMD}")
+            return
+
+        try:
+            # 在新 cmd 窗口中启动 mimo 并恢复会话
+            cmd = f'start cmd /k "cd /d "{directory}" && {MIMO_CMD} -s {sid}"'
+            subprocess.Popen(cmd, shell=True)
+            self.status_var.set(f"已打开会话: {sid}")
+        except Exception as e:
+            messagebox.showerror("错误", f"打开失败: {e}")
 
     def _delete_selected(self):
         self._do_delete(delete_messages=False)
