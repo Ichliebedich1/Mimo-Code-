@@ -1,0 +1,9 @@
+# Python runtime files
+__pycache__/
+*.py[cod]
+
+# Local database backups
+backups/
+
+# Temporary web UI prototype and generated dependencies
+ui-prototype/
