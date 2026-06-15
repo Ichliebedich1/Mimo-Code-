@@ -21,19 +21,37 @@ def ts_to_str(ts):
         return str(ts)
 
 
-def get_sessions():
+def get_sessions(root_only=True):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT id, title, directory, time_created, time_updated, time_archived,
-               project_id, summary_additions, summary_deletions, summary_files
-        FROM session
-        ORDER BY time_updated DESC
-    """)
+    if root_only:
+        cursor.execute("""
+            SELECT id, title, directory, time_created, time_updated, time_archived,
+                   project_id, summary_additions, summary_deletions, summary_files
+            FROM session
+            WHERE parent_id IS NULL
+            ORDER BY time_updated DESC
+        """)
+    else:
+        cursor.execute("""
+            SELECT id, title, directory, time_created, time_updated, time_archived,
+                   project_id, summary_additions, summary_deletions, summary_files, parent_id
+            FROM session
+            ORDER BY time_updated DESC
+        """)
     rows = cursor.fetchall()
     conn.close()
     return rows
+
+
+def get_sub_session_count(session_id):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM session WHERE parent_id = ?", (session_id,))
+    count = cursor.fetchone()[0]
+    conn.close()
+    return count
 
 
 def get_message_count(session_id):
@@ -135,7 +153,9 @@ class SessionManagerApp:
         self.root.minsize(1000, 600)
 
         self.sessions = []
+        self.all_sessions = []
         self.selected_session = None
+        self.show_all_var = tk.BooleanVar(value=False)
 
         self._build_ui()
         self._load_sessions()
@@ -149,6 +169,9 @@ class SessionManagerApp:
         ttk.Button(toolbar, text="重命名", command=self._rename_selected).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="删除会话", command=self._delete_selected).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="删除(含消息)", command=self._delete_with_messages).pack(side=tk.LEFT, padx=2)
+        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=5)
+        ttk.Checkbutton(toolbar, text="显示子会话", variable=self.show_all_var,
+                        command=self._on_toggle_sub_sessions).pack(side=tk.LEFT, padx=2)
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=5)
         ttk.Button(toolbar, text="重建搜索索引", command=self._rebuild_fts).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="备份数据库", command=self._backup_db).pack(side=tk.LEFT, padx=2)
@@ -172,17 +195,19 @@ class SessionManagerApp:
         left_frame = ttk.Frame(paned)
         paned.add(left_frame, weight=2)
 
-        columns = ("title", "directory", "updated", "messages")
+        columns = ("title", "directory", "updated", "messages", "sub_sessions")
         self.tree = ttk.Treeview(left_frame, columns=columns, show="headings", selectmode="browse")
         self.tree.heading("title", text="会话标题", anchor=tk.W)
         self.tree.heading("directory", text="工作目录", anchor=tk.W)
         self.tree.heading("updated", text="最后更新", anchor=tk.W)
         self.tree.heading("messages", text="消息数", anchor=tk.CENTER)
+        self.tree.heading("sub_sessions", text="子会话", anchor=tk.CENTER)
 
         self.tree.column("title", width=300, minwidth=150)
-        self.tree.column("directory", width=250, minwidth=100)
+        self.tree.column("directory", width=200, minwidth=100)
         self.tree.column("updated", width=150, minwidth=120)
-        self.tree.column("messages", width=70, minwidth=50, anchor=tk.CENTER)
+        self.tree.column("messages", width=60, minwidth=50, anchor=tk.CENTER)
+        self.tree.column("sub_sessions", width=60, minwidth=50, anchor=tk.CENTER)
 
         scrollbar = ttk.Scrollbar(left_frame, orient=tk.VERTICAL, command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -207,12 +232,20 @@ class SessionManagerApp:
         self.root.update_idletasks()
 
         try:
-            self.sessions = get_sessions()
+            root_only = not self.show_all_var.get()
+            self.sessions = get_sessions(root_only=root_only)
             self._refresh_tree()
-            self.status_var.set(f"已加载 {len(self.sessions)} 个会话")
+            hidden = len(get_sessions(root_only=False)) - len(self.sessions) if root_only else 0
+            if hidden > 0:
+                self.status_var.set(f"已加载 {len(self.sessions)} 个会话 ({hidden} 个子会话已隐藏)")
+            else:
+                self.status_var.set(f"已加载 {len(self.sessions)} 个会话")
         except Exception as e:
             messagebox.showerror("错误", f"加载失败: {e}")
             self.status_var.set("加载失败")
+
+    def _on_toggle_sub_sessions(self):
+        self._load_sessions()
 
     def _refresh_tree(self, sessions=None):
         self.tree.delete(*self.tree.get_children())
@@ -229,9 +262,10 @@ class SessionManagerApp:
             updated = ts_to_str(s["time_updated"])
 
             msg_count = get_message_count(sid)
+            sub_count = get_sub_session_count(sid) if not s.get("parent_id") else 0
 
             self.tree.insert("", tk.END, iid=sid, values=(
-                display_title, display_dir, updated, msg_count
+                display_title, display_dir, updated, msg_count, sub_count if sub_count > 0 else ""
             ))
 
     def _on_search(self, *args):
