@@ -28,7 +28,7 @@ def get_sessions(root_only=True):
     if root_only:
         cursor.execute("""
             SELECT id, title, directory, time_created, time_updated, time_archived,
-                   project_id, summary_additions, summary_deletions, summary_files
+                   project_id, summary_additions, summary_deletions, summary_files, parent_id
             FROM session
             WHERE parent_id IS NULL
             ORDER BY time_updated DESC
