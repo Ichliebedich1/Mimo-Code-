@@ -378,9 +378,13 @@ class SessionManagerApp:
             return
 
         try:
-            # 在新 cmd 窗口中启动 mimo 并恢复会话
-            cmd = f'start cmd /k "cd /d "{directory}" && {MIMO_CMD} -s {sid}"'
-            subprocess.Popen(cmd, shell=True)
+            # 创建临时批处理文件来避免引号转义问题
+            bat_content = f'@echo off\ncd /d "{directory}"\n"{MIMO_CMD}" -s {sid}\npause'
+            bat_path = os.path.join(BACKUP_DIR, "_open_session.bat")
+            os.makedirs(BACKUP_DIR, exist_ok=True)
+            with open(bat_path, "w", encoding="utf-8") as f:
+                f.write(bat_content)
+            os.startfile(bat_path)
             self.status_var.set(f"已打开会话: {sid}")
         except Exception as e:
             messagebox.showerror("错误", f"打开失败: {e}")
