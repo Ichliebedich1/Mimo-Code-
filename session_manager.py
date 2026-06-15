@@ -262,7 +262,7 @@ class SessionManagerApp:
             updated = ts_to_str(s["time_updated"])
 
             msg_count = get_message_count(sid)
-            sub_count = get_sub_session_count(sid) if not s.get("parent_id") else 0
+            sub_count = get_sub_session_count(sid) if s["parent_id"] is None else 0
 
             self.tree.insert("", tk.END, iid=sid, values=(
                 display_title, display_dir, updated, msg_count, sub_count if sub_count > 0 else ""
