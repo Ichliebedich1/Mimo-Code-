@@ -2,14 +2,21 @@ import sqlite3
 import os
 import shutil
 import subprocess
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime
 
-DB_PATH = r"C:\Users\86172\.local\share\mimocode\mimocode.db"
-MEMORY_BASE = r"C:\Users\86172\.local\share\mimocode\memory\sessions"
-STORAGE_DIFF_BASE = r"C:\Users\86172\.local\share\mimocode\storage\session_diff"
-BACKUP_DIR = r"C:\Users\86172\Desktop\MiMo Code project\Mimo Code 会话管理\backups"
+APP_DIR = (
+    os.path.dirname(sys.executable)
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
+MIMO_DATA_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "mimocode")
+DB_PATH = os.path.join(MIMO_DATA_DIR, "mimocode.db")
+MEMORY_BASE = os.path.join(MIMO_DATA_DIR, "memory", "sessions")
+STORAGE_DIFF_BASE = os.path.join(MIMO_DATA_DIR, "storage", "session_diff")
+BACKUP_DIR = os.path.join(APP_DIR, "backups")
 MIMO_CMD = r"D:\AI\Mimo2 Codex\.tools\node-v22.22.3-win-x64\mimo.cmd"
 
 COLORS = {
@@ -954,13 +961,19 @@ class SessionManagerApp:
 
 
 def main():
-    # 检查数据库是否存在
     if not os.path.exists(DB_PATH):
-        print(f"错误: 找不到数据库文件 {DB_PATH}")
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(
+            "MiMo Code 会话管理",
+            f"找不到 MiMo Code 数据库：\n\n{DB_PATH}",
+            parent=root,
+        )
+        root.destroy()
         return
 
     root = tk.Tk()
-    app = SessionManagerApp(root)
+    SessionManagerApp(root)
     root.mainloop()
 
 

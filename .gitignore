@@ -7,3 +7,7 @@ backups/
 
 # Temporary web UI prototype and generated dependencies
 ui-prototype/
+
+# PyInstaller working directories
+build/
+dist/
