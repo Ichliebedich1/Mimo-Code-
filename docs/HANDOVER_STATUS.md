@@ -11,9 +11,11 @@ MiMo Code 会话管理，本地 Windows 桌面工具。它直接读取 MiMo Code
 ## Current Progress
 
 - Branch: `master`.
-- Latest commit: `09f70d03 fix: fallback for cleaned Bridge worktree sessions`.
+- Latest commit: `f3fc5efd docs: add session manager handover`.
+- Latest code commit: `09f70d03 fix: fallback for cleaned Bridge worktree sessions`.
 - EXE 已重新打包：`release/MiMo-Code-Session-Manager.exe`.
-- 当前仓库状态：提交后干净，仅本地分支 ahead 1。
+- 本次交接文档刷新前的提交基线：提交后干净，仅本地分支 ahead 2。
+- 如果本文件刚为上下文压缩更新但用户未要求提交，`git status` 可能显示 documentation-only 修改。
 - 本项目仍是纯 Python 标准库 + Tkinter + PyInstaller 打包。
 
 ## Completed
@@ -57,6 +59,21 @@ MiMo Code 会话管理，本地 Windows 桌面工具。它直接读取 MiMo Code
 1. `docs/HANDOVER_STATUS.md`
 2. `docs/modules/bridge-session-fallback.md`
 3. `README.md`
+
+恢复后先运行：
+
+```powershell
+git status --short --branch
+git log -3 --oneline
+```
+
+提交基线预期状态：
+
+```text
+master...origin/master [ahead 2]
+f3fc5efd docs: add session manager handover
+09f70d03 fix: fallback for cleaned Bridge worktree sessions
+```
 
 需要继续开发时先运行：
 

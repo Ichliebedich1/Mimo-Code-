@@ -10,7 +10,12 @@
 
 ## Current Status
 
-Implemented and locally verified. Commit: `09f70d03 fix: fallback for cleaned Bridge worktree sessions`.
+Implemented and locally verified.
+
+- Code commit: `09f70d03 fix: fallback for cleaned Bridge worktree sessions`.
+- Docs commit: `f3fc5efd docs: add session manager handover`.
+- Committed baseline before this handoff-doc refresh: `master...origin/master [ahead 2]`.
+- If the current task only updated docs for context compression, `git status` may show uncommitted documentation-only changes.
 
 ## Entry Files
 
@@ -72,6 +77,7 @@ Resolution order:
 - Consider making `MIMO_CMD` configurable.
 - Consider showing a small UI hint when a displayed directory is stale but fallback is available.
 - Consider adding a manual "locate Bridge runtime" setting for migrated machines.
+- On another computer, confirm Bridge can locate the correct `runtimeDir`; otherwise fallback can only try `mimo.cmd -s <session_id>` with no cwd.
 
 ## Test Method
 
