@@ -1,4 +1,5 @@
 import sqlite3
+import json
 import os
 import shutil
 import subprocess
@@ -18,6 +19,8 @@ MEMORY_BASE = os.path.join(MIMO_DATA_DIR, "memory", "sessions")
 STORAGE_DIFF_BASE = os.path.join(MIMO_DATA_DIR, "storage", "session_diff")
 BACKUP_DIR = os.path.join(APP_DIR, "backups")
 MIMO_CMD = r"D:\AI\Mimo2 Codex\.tools\node-v22.22.3-win-x64\mimo.cmd"
+BRIDGE_DELETED_SESSIONS_FILE = "deleted-mimo-sessions.json"
+BRIDGE_TASK_PREFIX = "task_"
 
 COLORS = {
     "bg": "#071018",
@@ -47,6 +50,205 @@ def ts_to_str(ts):
         return str(ts)
 
 
+def bridge_data_dir():
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        return os.path.join(local_app_data, "MiMoBridge")
+    return os.path.join(os.path.expanduser("~"), "AppData", "Local", "MiMoBridge")
+
+
+def bridge_deleted_session_paths():
+    paths = []
+    explicit = os.environ.get("MIMO_BRIDGE_DELETED_SESSIONS_PATH")
+    if explicit:
+        paths.append(explicit)
+
+    data_dir = bridge_data_dir()
+    config_path = os.path.join(data_dir, "config.json")
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        runtime_dir = config.get("runtimeDir")
+        if isinstance(runtime_dir, str) and runtime_dir:
+            paths.append(os.path.join(runtime_dir, BRIDGE_DELETED_SESSIONS_FILE))
+    except Exception:
+        pass
+
+    paths.append(os.path.join(data_dir, BRIDGE_DELETED_SESSIONS_FILE))
+
+    unique = []
+    seen = set()
+    for path in paths:
+        normalized = os.path.normcase(os.path.abspath(path))
+        if normalized not in seen:
+            seen.add(normalized)
+            unique.append(path)
+    return unique
+
+
+def bridge_runtime_dirs():
+    paths = []
+    explicit = os.environ.get("MIMO_BRIDGE_RUNTIME_DIR")
+    if explicit:
+        paths.append(explicit)
+
+    config_path = os.path.join(bridge_data_dir(), "config.json")
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        runtime_dir = config.get("runtimeDir")
+        if isinstance(runtime_dir, str) and runtime_dir:
+            paths.append(runtime_dir)
+    except Exception:
+        pass
+
+    unique = []
+    seen = set()
+    for path in paths:
+        normalized = os.path.normcase(os.path.abspath(path))
+        if normalized not in seen:
+            seen.add(normalized)
+            unique.append(path)
+    return unique
+
+
+def load_bridge_active_tasks():
+    task_ids = set()
+    found_tasks_dir = False
+    for runtime_dir in bridge_runtime_dirs():
+        tasks_dir = os.path.join(runtime_dir, "tasks")
+        if not os.path.isdir(tasks_dir):
+            continue
+        found_tasks_dir = True
+        try:
+            for name in os.listdir(tasks_dir):
+                if name.startswith(BRIDGE_TASK_PREFIX) and name.endswith(".json"):
+                    task_ids.add(name[:-5])
+        except Exception:
+            continue
+    return {"available": found_tasks_dir, "task_ids": task_ids}
+
+
+def load_bridge_deleted_sessions():
+    session_ids = set()
+    task_ids = set()
+    for path in bridge_deleted_session_paths():
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        sessions = data.get("sessions") if isinstance(data, dict) else None
+        if not isinstance(sessions, list):
+            continue
+        for item in sessions:
+            if not isinstance(item, dict):
+                continue
+            session_id = item.get("session_id")
+            task_id = item.get("task_id")
+            if isinstance(session_id, str) and session_id:
+                session_ids.add(session_id)
+            if isinstance(task_id, str) and task_id:
+                task_ids.add(task_id)
+    return {"session_ids": session_ids, "task_ids": task_ids}
+
+
+def row_value(row, key, index=None):
+    try:
+        return row[key]
+    except Exception:
+        if index is not None:
+            try:
+                return row[index]
+            except Exception:
+                return None
+        return None
+
+
+def directory_basename(directory):
+    if not directory:
+        return ""
+    return os.path.basename(os.path.normpath(str(directory)))
+
+
+def resolve_bridge_fallback_directory(session_id, directory):
+    if directory and os.path.isdir(directory):
+        return None
+    basename = directory_basename(directory)
+    if basename.startswith(BRIDGE_TASK_PREFIX):
+        for runtime_dir in bridge_runtime_dirs():
+            tasks_dir = os.path.join(runtime_dir, "tasks")
+            task_file = os.path.join(tasks_dir, basename + ".json")
+            if os.path.isfile(task_file):
+                try:
+                    with open(task_file, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    workspace = (
+                        data.get("config", {}).get("workspace_path")
+                        if isinstance(data.get("config"), dict)
+                        else data.get("workspace_path")
+                    )
+                    if isinstance(workspace, str) and workspace and os.path.isdir(workspace):
+                        return workspace
+                except Exception:
+                    pass
+    for runtime_dir in bridge_runtime_dirs():
+        tasks_dir = os.path.join(runtime_dir, "tasks")
+        if not os.path.isdir(tasks_dir):
+            continue
+        try:
+            for name in os.listdir(tasks_dir):
+                if name.startswith(BRIDGE_TASK_PREFIX) and name.endswith(".json"):
+                    task_file = os.path.join(tasks_dir, name)
+                    try:
+                        with open(task_file, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                        task_session = data.get("session_id")
+                        if task_session != session_id:
+                            continue
+                        workspace = (
+                            data.get("config", {}).get("workspace_path")
+                            if isinstance(data.get("config"), dict)
+                            else data.get("workspace_path")
+                        )
+                        if isinstance(workspace, str) and workspace and os.path.isdir(workspace):
+                            return workspace
+                    except Exception:
+                        continue
+        except Exception:
+            continue
+    return None
+
+
+def is_bridge_deleted_session(row, deleted=None):
+    deleted = deleted or load_bridge_deleted_sessions()
+    session_id = row_value(row, "id", 0)
+    directory = row_value(row, "directory", 2)
+    task_id = directory_basename(directory)
+    if session_id in deleted["session_ids"] or task_id in deleted["task_ids"]:
+        return True
+
+    active_tasks = deleted.get("active_tasks")
+    if active_tasks is None:
+        active_tasks = load_bridge_active_tasks()
+    return (
+        task_id.startswith(BRIDGE_TASK_PREFIX)
+        and active_tasks["available"]
+        and task_id not in active_tasks["task_ids"]
+    )
+
+
+def filter_bridge_deleted_sessions(rows):
+    deleted = load_bridge_deleted_sessions()
+    active_tasks = load_bridge_active_tasks()
+    deleted["active_tasks"] = active_tasks
+    if not deleted["session_ids"] and not deleted["task_ids"] and not active_tasks["available"]:
+        return rows
+    return [row for row in rows if not is_bridge_deleted_session(row, deleted)]
+
+
 def get_sessions(root_only=True):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -68,16 +270,17 @@ def get_sessions(root_only=True):
         """)
     rows = cursor.fetchall()
     conn.close()
-    return rows
+    return filter_bridge_deleted_sessions(rows)
 
 
 def get_sub_session_count(session_id):
     conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM session WHERE parent_id = ?", (session_id,))
-    count = cursor.fetchone()[0]
+    cursor.execute("SELECT id, title, directory FROM session WHERE parent_id = ?", (session_id,))
+    rows = cursor.fetchall()
     conn.close()
-    return count
+    return len(filter_bridge_deleted_sessions(rows))
 
 
 def get_message_count(session_id):
@@ -102,10 +305,10 @@ def get_sub_sessions(session_id):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    cursor.execute("SELECT id, title FROM session WHERE parent_id = ?", (session_id,))
+    cursor.execute("SELECT id, title, directory FROM session WHERE parent_id = ?", (session_id,))
     rows = cursor.fetchall()
     conn.close()
-    return rows
+    return filter_bridge_deleted_sessions(rows)
 
 
 def rename_session(session_id, new_title):
@@ -172,11 +375,33 @@ def rebuild_fts():
 
 
 def launch_mimo_session(session_id, directory):
-    return subprocess.Popen(
+    fallback_dir = resolve_bridge_fallback_directory(session_id, directory)
+    cwd = fallback_dir if fallback_dir else (directory if directory and os.path.isdir(directory) else None)
+    process = subprocess.Popen(
         [MIMO_CMD, "-s", session_id],
-        cwd=directory or None,
+        cwd=cwd,
         creationflags=subprocess.CREATE_NEW_CONSOLE,
     )
+    return process, fallback_dir
+
+
+def open_directory(directory):
+    if not directory:
+        raise FileNotFoundError("工作目录为空")
+    if not os.path.isdir(directory):
+        raise FileNotFoundError(directory)
+    os.startfile(directory)
+
+
+def open_directory_with_fallback(session_id, directory):
+    if directory and os.path.isdir(directory):
+        os.startfile(directory)
+        return None
+    fallback_dir = resolve_bridge_fallback_directory(session_id, directory)
+    if fallback_dir:
+        os.startfile(fallback_dir)
+        return fallback_dir
+    raise FileNotFoundError(directory or "工作目录为空")
 
 
 class SessionManagerApp:
@@ -464,10 +689,27 @@ class SessionManagerApp:
             font = ("Cascadia Mono", 9) if key in {"id", "directory", "project"} else (
                 "Microsoft YaHei UI", 9
             )
-            tk.Label(
-                section, textvariable=variable, bg=COLORS["panel_alt"],
-                fg=COLORS["text"], font=font, anchor="w"
-            ).grid(row=row, column=column + 1, sticky="ew", pady=9, padx=(0, 32))
+            if key == "directory":
+                value_frame = tk.Frame(section, bg=COLORS["panel_alt"])
+                value_frame.grid(
+                    row=row, column=column + 1, sticky="ew", pady=9, padx=(0, 32)
+                )
+                value_frame.grid_columnconfigure(0, weight=1)
+                tk.Label(
+                    value_frame, textvariable=variable, bg=COLORS["panel_alt"],
+                    fg=COLORS["text"], font=font, anchor="w"
+                ).grid(row=0, column=0, sticky="ew")
+                self._make_inline_button(
+                    value_frame, "复制", self._copy_work_directory
+                ).grid(row=0, column=1, padx=(10, 6))
+                self._make_inline_button(
+                    value_frame, "打开", self._open_work_directory
+                ).grid(row=0, column=2)
+            else:
+                tk.Label(
+                    section, textvariable=variable, bg=COLORS["panel_alt"],
+                    fg=COLORS["text"], font=font, anchor="w"
+                ).grid(row=row, column=column + 1, sticky="ew", pady=9, padx=(0, 32))
         self._separator(self.detail_body)
 
     def _build_metrics(self):
@@ -615,6 +857,14 @@ class SessionManagerApp:
             padx=14, pady=10, font=("Microsoft YaHei UI", 9), cursor="hand2"
         )
 
+    def _make_inline_button(self, parent, text, command):
+        return tk.Button(
+            parent, text=text, command=command, bg=COLORS["surface"],
+            fg=COLORS["muted"], activebackground=COLORS["surface_hover"],
+            activeforeground=COLORS["text"], relief="flat", borderwidth=0,
+            padx=9, pady=2, font=("Microsoft YaHei UI", 8), cursor="hand2"
+        )
+
     def _separator(self, parent):
         tk.Frame(parent, bg=COLORS["line"], height=1).pack(fill=tk.X, padx=28)
 
@@ -722,6 +972,37 @@ class SessionManagerApp:
         dialog.bind("<Escape>", lambda _event: dialog.destroy())
         self.root.wait_window(dialog)
         return result["value"]
+
+    def _selected_directory(self):
+        if not self.selected_session:
+            return ""
+        return self.selected_session["directory"] or ""
+
+    def _copy_work_directory(self):
+        directory = self._selected_directory()
+        if not directory:
+            messagebox.showinfo("提示", "当前会话没有工作目录")
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(directory)
+        self.root.update()
+        self.status_var.set(f"已复制工作目录: {directory}")
+
+    def _open_work_directory(self):
+        directory = self._selected_directory()
+        sid = self.meta_vars["id"].get() if hasattr(self, "meta_vars") else ""
+        try:
+            fallback_dir = open_directory_with_fallback(sid, directory)
+            if fallback_dir:
+                self.status_var.set(
+                    f"原 Worktree 已清理，已打开原项目目录: {fallback_dir}"
+                )
+            else:
+                self.status_var.set(f"已打开工作目录: {directory}")
+        except FileNotFoundError:
+            messagebox.showerror("错误", f"工作目录不存在或不可访问：\n\n{directory or '无'}")
+        except Exception as e:
+            messagebox.showerror("错误", f"打开工作目录失败：{e}")
 
     def _load_sessions(self):
         self.status_var.set("加载中...")
@@ -889,8 +1170,13 @@ class SessionManagerApp:
             return
 
         try:
-            launch_mimo_session(sid, directory)
-            self.status_var.set(f"已打开会话: {sid}")
+            process, fallback_dir = launch_mimo_session(sid, directory)
+            if fallback_dir:
+                self.status_var.set(f"原 Worktree 已清理，已用原项目目录打开会话: {sid}")
+            elif not directory or not os.path.isdir(directory):
+                self.status_var.set(f"原工作目录已不存在，已尝试仅按会话 ID 打开: {sid}")
+            else:
+                self.status_var.set(f"已打开会话: {sid}")
         except Exception as e:
             messagebox.showerror("错误", f"打开失败: {e}")
 
